@@ -1,0 +1,31 @@
+import json
+
+from fastapi.testclient import TestClient
+
+import opspilot.api as api
+from opspilot.store import IncidentStore
+
+
+def test_incident_deduplication_approval_and_audit(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "_store", IncidentStore(tmp_path / "test.db"))
+    client = TestClient(api.app)
+    payload = {"logs": ["HTTP 500 internal server error"], "fingerprint": "same-event"}
+    first = client.post("/incidents", json=payload)
+    duplicate = client.post("/incidents", json=payload)
+    assert first.status_code == 201
+    assert first.json()["duplicate"] is False
+    assert duplicate.json()["duplicate"] is True
+    incident_id = first.json()["id"]
+    approved = client.post(f"/incidents/{incident_id}/approve", json={"actor": "engineer@example.test"})
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert len(client.get(f"/incidents/{incident_id}/audit").json()) == 2
+    assert client.post(f"/incidents/{incident_id}/approve", json={"actor": "engineer"}).status_code == 409
+
+
+def test_fault_switch_is_bounded_and_resettable():
+    client = TestClient(api.app)
+    assert client.post("/debug/faults/memory_pressure", json={"enabled": True}).status_code == 200
+    assert client.get("/tickets").status_code == 200
+    assert client.post("/debug/faults/memory_pressure", json={"enabled": False}).status_code == 200
+    assert api._memory_hog == []

@@ -1,0 +1,109 @@
+"""Local API for fault injection and human-reviewed incident records."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from .diagnosis import FIXES, diagnose, scrub_evidence
+from .store import IncidentStore
+
+logger = logging.getLogger("opspilot")
+_store = IncidentStore(Path(__import__("os").environ.get("OPSPILOT_DB", "opspilot.db")))
+_faults: dict[str, bool] = {"http_500": False, "slow": False, "memory_pressure": False}
+_memory_hog: list[bytes] = []
+
+app = FastAPI(title="OpsPilot", version="0.1.0")
+
+
+class FaultInput(BaseModel):
+    enabled: bool
+
+
+class IncidentInput(BaseModel):
+    logs: list[str] = Field(default_factory=list, max_length=200)
+    metrics: dict[str, float] = Field(default_factory=dict)
+    fingerprint: str | None = None
+
+
+class ApprovalInput(BaseModel):
+    actor: str = Field(min_length=1, max_length=120)
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/tickets")
+def tickets() -> dict[str, object]:
+    if _faults["slow"]:
+        time.sleep(2.1)
+    if _faults["http_500"]:
+        raise HTTPException(500, "injected application failure")
+    if _faults["memory_pressure"] and len(_memory_hog) < 32:
+        _memory_hog.append(b"x" * 1_000_000)
+    return {"tickets": [{"id": 1, "title": "Example ticket", "status": "open"}]}
+
+
+@app.post("/debug/faults/{fault}")
+def set_fault(fault: str, body: FaultInput) -> dict[str, object]:
+    if fault not in _faults:
+        raise HTTPException(404, "unknown fault")
+    _faults[fault] = body.enabled
+    if fault == "memory_pressure" and not body.enabled:
+        _memory_hog.clear()
+    logger.warning("fault switch %s enabled=%s", fault, body.enabled)
+    return {"fault": fault, "enabled": body.enabled}
+
+
+@app.post("/incidents", status_code=201)
+def create_incident(body: IncidentInput) -> dict[str, object]:
+    cleaned = [scrub_evidence(line) for line in body.logs]
+    fingerprint = body.fingerprint or hashlib.sha256(json.dumps([cleaned, body.metrics], sort_keys=True).encode()).hexdigest()
+    result = _store.create(fingerprint, diagnose(cleaned, body.metrics))
+    result["evidence"] = json.loads(result["evidence"])
+    return result
+
+
+@app.get("/incidents")
+def list_incidents() -> list[dict[str, object]]:
+    rows = _store.list_incidents()
+    for row in rows:
+        row["evidence"] = json.loads(row["evidence"])
+    return rows
+
+
+@app.post("/incidents/{incident_id}/approve")
+def approve_incident(incident_id: str, body: ApprovalInput) -> dict[str, object]:
+    incident = _store.get(incident_id)
+    if not incident:
+        raise HTTPException(404, "incident not found")
+    if incident["suggested_fix"] not in FIXES:
+        raise HTTPException(409, "suggested action is not allowed")
+    try:
+        approved = _store.approve(incident_id, body.actor)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    assert approved is not None
+    approved["evidence"] = json.loads(approved["evidence"])
+    # Deliberately no remediation is run here. This endpoint only records approval.
+    return approved
+
+
+@app.get("/incidents/{incident_id}/audit")
+def incident_audit(incident_id: str) -> list[dict[str, object]]:
+    if not _store.get(incident_id):
+        raise HTTPException(404, "incident not found")
+    return _store.audit(incident_id)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)
