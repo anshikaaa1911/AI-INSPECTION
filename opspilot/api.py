@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from .diagnosis import FIXES, diagnose, scrub_evidence
+from .diagnosis import FIXES, diagnose_with_bedrock, scrub_evidence
 from .store import IncidentStore
 
 logger = logging.getLogger("opspilot")
@@ -67,7 +67,7 @@ def set_fault(fault: str, body: FaultInput) -> dict[str, object]:
 def create_incident(body: IncidentInput) -> dict[str, object]:
     cleaned = [scrub_evidence(line) for line in body.logs]
     fingerprint = body.fingerprint or hashlib.sha256(json.dumps([cleaned, body.metrics], sort_keys=True).encode()).hexdigest()
-    result = _store.create(fingerprint, diagnose(cleaned, body.metrics))
+    result = _store.create(fingerprint, diagnose_with_bedrock(cleaned, body.metrics))
     result["evidence"] = json.loads(result["evidence"])
     return result
 

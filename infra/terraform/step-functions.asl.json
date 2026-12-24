@@ -1,0 +1,24 @@
+{
+  "Comment": "Deduplicated OpsPilot incident diagnosis pipeline",
+  "StartAt": "CollectAndDiagnose",
+  "States": {
+    "CollectAndDiagnose": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${collect_lambda_arn}", "Payload.$": "$"},
+      "OutputPath": "$.Payload",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2}],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "DiagnosisFailed"}],
+      "Next": "PersistIncident"
+    },
+    "PersistIncident": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${persist_lambda_arn}", "Payload.$": "$"},
+      "OutputPath": "$.Payload",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2}],
+      "End": true
+    },
+    "DiagnosisFailed": {"Type": "Pass", "Parameters": {"status": "evidence_collection_failed", "input.$": "$$.Execution.Input"}, "End": true}
+  }
+}
