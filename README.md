@@ -25,9 +25,11 @@ python -m pytest
 python -m opspilot.api
 ```
 
-The API listens on `http://127.0.0.1:8000`. Open `/docs` for the API interface. The fault controls are intended for local development: `POST /debug/faults/{fault}` with `{"enabled": true}`. Available faults: `http_500`, `slow`, and `memory_pressure` (bounded allocations, cleared on disable).
+The API and dashboard listen on `http://127.0.0.1:8000`; open `/dashboard/` for the dashboard or `/docs` for the API interface. Ticket records persist in SQLite. The fault controls are intended for local development: `POST /debug/faults/{fault}` with `{"enabled": true}`. Available faults: `http_500`, `slow`, and `memory_pressure` (bounded allocations, cleared on disable).
 
-Run the diagnosis benchmark with `python -m opspilot.benchmark`. It evaluates 30 labeled cases and reports model-vs-rule accuracy, confusion counts, and cases the rule baseline gets wrong. No Bedrock call is made in the local benchmark.
+Run the diagnosis benchmark with `python -m opspilot.benchmark`. It evaluates 30 labeled cases and reports model-vs-rule accuracy, confusion counts, and cases the rule baseline gets wrong. No Bedrock call is made in the local benchmark. For a fault-to-incident demo, enable `http_500`, call `GET /tickets`, then `POST /incidents` with the error log evidence and open the dashboard to review and approve the suggestion.
+
+The SQLite-to-PostgreSQL migration utility is `python -m opspilot.migrate --sqlite opspilot.db --postgresql "$env:OPSPILOT_DATABASE_URL"` after installing the optional AWS dependencies. Pause writes during the migration and follow `docs/migration.md`.
 
 ## Safety boundaries
 

@@ -29,3 +29,20 @@ def test_fault_switch_is_bounded_and_resettable():
     assert client.get("/tickets").status_code == 200
     assert client.post("/debug/faults/memory_pressure", json={"enabled": False}).status_code == 200
     assert api._memory_hog == []
+
+
+def test_ticket_create_update_and_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "_store", IncidentStore(tmp_path / "tickets.db"))
+    client = TestClient(api.app)
+    created = client.post("/tickets", json={"title": "Investigate latency"})
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+    updated = client.patch(f"/tickets/{ticket_id}", json={"status": "in_progress"})
+    assert updated.json()["status"] == "in_progress"
+    assert any(row["id"] == ticket_id for row in client.get("/tickets").json()["tickets"])
+
+
+def test_dashboard_is_served():
+    response = TestClient(api.app).get("/dashboard/")
+    assert response.status_code == 200
+    assert "OpsPilot" in response.text

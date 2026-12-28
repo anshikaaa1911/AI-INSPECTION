@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpsPilot incidents</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+</head>
+<body>
+  <header><div><p class="eyebrow">INCIDENT RESPONSE</p><h1>OpsPilot</h1></div><span id="health" class="pill">Connecting</span></header>
+  <main>
+    <section class="toolbar">
+      <label>API URL <input id="api" value="http://127.0.0.1:8000" autocomplete="url"></label>
+      <label>Approver name <input id="actor" value="local-engineer" maxlength="120"></label>
+      <button id="refresh">Refresh incidents</button>
+    </section>
+    <section class="intro"><h2>Incidents</h2><p>Diagnosis is advisory. Approval records a decision; this prototype does not execute remediation.</p></section>
+    <section id="incidents" class="incidents" aria-live="polite"></section>
+    <section class="intro"><h2>Ticketing API</h2><form id="ticket-form"><input id="ticket-title" placeholder="Ticket title" required maxlength="240"><button>Create ticket</button></form><div id="tickets" class="tickets"></div></section>
+  </main>
+  <script src="/dashboard/app.js" defer></script>
+</body>
+</html>

@@ -22,12 +22,21 @@ def _db():
 def collect_and_diagnose(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
     """Collect recent log lines and deployment marker from a CloudWatch alarm."""
     import boto3  # optional AWS dependency
-    alarm = event.get("detail", {}).get("alarmName", event.get("alarmName", "unknown-alarm"))
+    detail = event.get("detail", {})
+    alarm = detail.get("alarmName", event.get("alarmName", "unknown-alarm"))
+    state = detail.get("state", {})
+    state_time = state.get("timestamp", event.get("time", "unknown-time"))
+    alarm_arn = detail.get("alarmArn", alarm)
     log_group = os.environ["OPSPILOT_LOG_GROUP"]
-    response = boto3.client("logs").filter_log_events(logGroupName=log_group, limit=100)
+    response = boto3.client("logs").filter_log_events(
+        logGroupName=log_group,
+        startTime=int((__import__("datetime").datetime.fromisoformat(state_time.replace("Z", "+00:00")).timestamp() - 600) * 1000)
+        if state_time != "unknown-time" else 0,
+        limit=100,
+    )
     logs = [scrub_evidence(row.get("message", "")) for row in response.get("events", [])]
     diagnosis = diagnose_with_bedrock(logs)
-    fingerprint = hashlib.sha256(f"{alarm}:{event.get('time', '')}".encode()).hexdigest()
+    fingerprint = hashlib.sha256(f"{alarm_arn}:{state_time}:{state.get('value', 'ALARM')}".encode()).hexdigest()
     return {"fingerprint": fingerprint, "alarm": alarm, "logs": logs,
             "cause": diagnosis.cause, "confidence": diagnosis.confidence,
             "suggested_fix": diagnosis.suggested_fix, "diagnosis_source": diagnosis.source}

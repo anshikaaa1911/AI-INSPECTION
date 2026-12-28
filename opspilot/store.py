@@ -19,6 +19,10 @@ class IncidentStore:
             db.execute("""CREATE TABLE IF NOT EXISTS audit (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL,
                 action TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("INSERT INTO tickets(title) SELECT 'Example ticket' WHERE NOT EXISTS (SELECT 1 FROM tickets)")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path)
@@ -61,3 +65,18 @@ class IncidentStore:
     def audit(self, incident_id: str) -> list[dict[str, Any]]:
         with self._connect() as db:
             return [dict(row) for row in db.execute("SELECT * FROM audit WHERE incident_id=? ORDER BY id", (incident_id,))]
+
+    def list_tickets(self) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            return [dict(row) for row in db.execute("SELECT id,title,status,created_at FROM tickets ORDER BY id")]
+
+    def create_ticket(self, title: str) -> dict[str, Any]:
+        with self._connect() as db:
+            cursor = db.execute("INSERT INTO tickets(title) VALUES(?)", (title,))
+            return dict(db.execute("SELECT id,title,status,created_at FROM tickets WHERE id=?", (cursor.lastrowid,)).fetchone())
+
+    def update_ticket(self, ticket_id: int, status: str) -> dict[str, Any] | None:
+        with self._connect() as db:
+            db.execute("UPDATE tickets SET status=? WHERE id=?", (status, ticket_id))
+            row = db.execute("SELECT id,title,status,created_at FROM tickets WHERE id=?", (ticket_id,)).fetchone()
+            return dict(row) if row else None

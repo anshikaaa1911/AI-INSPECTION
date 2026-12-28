@@ -7,6 +7,7 @@ import json
 import logging
 import time
 from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -20,6 +21,9 @@ _faults: dict[str, bool] = {"http_500": False, "slow": False, "memory_pressure":
 _memory_hog: list[bytes] = []
 
 app = FastAPI(title="OpsPilot", version="0.1.0")
+_dashboard = Path(__file__).resolve().parent.parent / "dashboard"
+if _dashboard.exists():
+    app.mount("/dashboard", StaticFiles(directory=_dashboard, html=True), name="dashboard")
 
 
 class FaultInput(BaseModel):
@@ -36,6 +40,14 @@ class ApprovalInput(BaseModel):
     actor: str = Field(min_length=1, max_length=120)
 
 
+class TicketInput(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+
+
+class TicketStatusInput(BaseModel):
+    status: str = Field(pattern="^(open|in_progress|closed)$")
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -49,7 +61,20 @@ def tickets() -> dict[str, object]:
         raise HTTPException(500, "injected application failure")
     if _faults["memory_pressure"] and len(_memory_hog) < 32:
         _memory_hog.append(b"x" * 1_000_000)
-    return {"tickets": [{"id": 1, "title": "Example ticket", "status": "open"}]}
+    return {"tickets": _store.list_tickets()}
+
+
+@app.post("/tickets", status_code=201)
+def create_ticket(body: TicketInput) -> dict[str, object]:
+    return _store.create_ticket(body.title.strip())
+
+
+@app.patch("/tickets/{ticket_id}")
+def update_ticket(ticket_id: int, body: TicketStatusInput) -> dict[str, object]:
+    ticket = _store.update_ticket(ticket_id, body.status)
+    if not ticket:
+        raise HTTPException(404, "ticket not found")
+    return ticket
 
 
 @app.post("/debug/faults/{fault}")
