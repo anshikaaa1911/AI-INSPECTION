@@ -31,6 +31,23 @@ def test_fault_switch_is_bounded_and_resettable():
     assert api._memory_hog == []
 
 
+def test_http_fault_creates_one_incident_per_lifecycle(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "_store", IncidentStore(tmp_path / "fault.db"))
+    client = TestClient(api.app)
+    client.post("/debug/faults/http_500", json={"enabled": False})
+    client.post("/debug/faults/http_500", json={"enabled": True})
+    assert client.get("/tickets").status_code == 500
+    assert client.get("/tickets").status_code == 500
+    incidents = client.get("/incidents").json()
+    assert len(incidents) == 1
+    assert incidents[0]["cause"] == "application_error"
+    client.post("/debug/faults/http_500", json={"enabled": False})
+    client.post("/debug/faults/http_500", json={"enabled": True})
+    client.get("/tickets")
+    assert len(client.get("/incidents").json()) == 2
+    client.post("/debug/faults/http_500", json={"enabled": False})
+
+
 def test_ticket_create_update_and_read(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_store", IncidentStore(tmp_path / "tickets.db"))
     client = TestClient(api.app)
@@ -46,3 +63,5 @@ def test_dashboard_is_served():
     response = TestClient(api.app).get("/dashboard/")
     assert response.status_code == 200
     assert "OpsPilot" in response.text
+    assert "Same origin" in response.text
+    assert TestClient(api.app).get("/dashboard/app.js").status_code == 200

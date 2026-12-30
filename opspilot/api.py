@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import time
+from uuid import uuid4
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
@@ -18,6 +19,7 @@ from .store import IncidentStore
 logger = logging.getLogger("opspilot")
 _store = IncidentStore(Path(__import__("os").environ.get("OPSPILOT_DB", "opspilot.db")))
 _faults: dict[str, bool] = {"http_500": False, "slow": False, "memory_pressure": False}
+_fault_ids: dict[str, str] = {}
 _memory_hog: list[bytes] = []
 
 app = FastAPI(title="OpsPilot", version="0.1.0")
@@ -57,11 +59,23 @@ def health() -> dict[str, str]:
 def tickets() -> dict[str, object]:
     if _faults["slow"]:
         time.sleep(2.1)
+        _record_fault("slow", ["slow request exceeded latency threshold"], {"latency_ms": 2100})
     if _faults["http_500"]:
+        _record_fault("http_500", ["HTTP 500: injected application failure"], {})
         raise HTTPException(500, "injected application failure")
     if _faults["memory_pressure"] and len(_memory_hog) < 32:
         _memory_hog.append(b"x" * 1_000_000)
+        if len(_memory_hog) == 32:
+            _record_fault("memory_pressure", ["memory usage exceeded simulated container limit"], {"memory_percent": 92})
     return {"tickets": _store.list_tickets()}
+
+
+def _record_fault(fault: str, logs: list[str], metrics: dict[str, float]) -> dict[str, object]:
+    """Create one local incident for each enabled fault lifecycle."""
+    fingerprint = f"local-fault:{fault}:{_fault_ids.setdefault(fault, str(uuid4()))}"
+    result = _store.create(fingerprint, diagnose_with_bedrock(logs, metrics))
+    logger.error("simulated incident created fault=%s incident=%s", fault, result["id"])
+    return result
 
 
 @app.post("/tickets", status_code=201)
@@ -81,11 +95,21 @@ def update_ticket(ticket_id: int, body: TicketStatusInput) -> dict[str, object]:
 def set_fault(fault: str, body: FaultInput) -> dict[str, object]:
     if fault not in _faults:
         raise HTTPException(404, "unknown fault")
+    was_enabled = _faults[fault]
     _faults[fault] = body.enabled
+    if body.enabled and not was_enabled:
+        _fault_ids[fault] = str(uuid4())
+    if not body.enabled:
+        _fault_ids.pop(fault, None)
     if fault == "memory_pressure" and not body.enabled:
         _memory_hog.clear()
     logger.warning("fault switch %s enabled=%s", fault, body.enabled)
     return {"fault": fault, "enabled": body.enabled}
+
+
+@app.get("/debug/faults")
+def fault_status() -> dict[str, bool]:
+    return dict(_faults)
 
 
 @app.post("/incidents", status_code=201)
