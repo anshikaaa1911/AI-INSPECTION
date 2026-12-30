@@ -3,22 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OpsPilot incidents</title>
-  <link rel="stylesheet" href="/dashboard/style.css">
+  <meta name="theme-color" content="#062d53">
+  <title>OpsPilot | Incident command</title>
+  <link rel="stylesheet" href="/dashboard/style.css?v=sidebar-blue-title-3">
 </head>
 <body>
-  <header><div><p class="eyebrow">INCIDENT RESPONSE</p><h1>OpsPilot</h1></div><span id="health" class="pill">Connecting</span></header>
-  <main>
-    <section class="toolbar">
-      <label>API URL <input id="api" value="" placeholder="Same origin" autocomplete="url"></label>
-      <label>Approver name <input id="actor" value="local-engineer" maxlength="120"></label>
-      <button id="refresh">Refresh incidents</button>
-    </section>
-    <section class="intro"><h2>Incidents</h2><p>Diagnosis is advisory. Approval records a decision; this prototype does not execute remediation.</p></section>
-    <section id="incidents" class="incidents" aria-live="polite"></section>
-    <section class="intro"><h2>Local fault lab</h2><p>Enable a fault, then call the ticket API. Each fault lifecycle creates one deduplicated incident automatically.</p><div id="faults" class="faults"></div><button id="call-api">Call ticket API</button><span id="fault-result" class="meta"></span></section>
-    <section class="intro"><h2>Ticketing API</h2><form id="ticket-form"><input id="ticket-title" placeholder="Ticket title" required maxlength="240"><button>Create ticket</button></form><div id="tickets" class="tickets"></div></section>
-  </main>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="OpsPilot navigation">
+      <a class="brand" href="#overview"><span class="brand-mark">O</span><span>OpsPilot<small>INCIDENT COMMAND</small></span></a>
+      <p class="sidebar-label">WORKSPACE</p>
+      <nav aria-label="Main navigation">
+        <a href="#overview" class="active"><span class="nav-icon">▦</span><span>Overview</span></a>
+        <a href="#incidents-section"><span class="nav-icon">◉</span><span>Incidents</span><span id="nav-pending" class="nav-badge">0</span></a>
+        <a href="#fault-lab"><span class="nav-icon">⚗</span><span>Fault lab</span></a>
+        <a href="#tickets-section"><span class="nav-icon">▤</span><span>Tickets</span></a>
+      </nav>
+      <div class="sidebar-bottom"><span class="sidebar-label">LOCAL WORKSPACE</span><span id="health" class="connection"><i></i> Dashboard checking</span></div>
+    </aside>
+    <main id="top" class="app-main">
+      <section class="hero" id="overview">
+        <div><h1>Incident command</h1><p class="hero-copy">See what broke, review the evidence, and decide what happens next.</p></div>
+        <div class="refresh-wrap"><span id="updated-at" class="updated-at">Not yet updated</span><button id="refresh" class="button secondary"><span aria-hidden="true">↻</span> Refresh data</button></div>
+      </section>
+      <section class="stats" aria-label="Incident summary">
+        <article class="stat-card"><span class="stat-label">TOTAL INCIDENTS</span><strong id="stat-total">—</strong><span class="stat-note">Recorded in this workspace</span></article>
+        <article class="stat-card"><span class="stat-label">NEEDS REVIEW</span><strong id="stat-pending">—</strong><span class="stat-note">Waiting for an engineer</span></article>
+        <article class="stat-card"><span class="stat-label">APPROVED</span><strong id="stat-approved">—</strong><span class="stat-note">Human decision recorded</span></article>
+        <article class="stat-card status-card"><span class="stat-label">TICKETING API</span><strong id="service-status">Checking</strong><span class="stat-note">Application health</span></article>
+      </section>
+      <section class="content-section" id="incidents-section">
+        <div class="section-heading"><div><h2>Incidents</h2><p>Review the model suggestion and supporting evidence before recording approval.</p></div><span class="section-count" id="incident-count">0 incidents</span></div>
+        <div id="incidents" class="incident-list" aria-live="polite"><div class="loading-card">Loading incidents...</div></div>
+      </section>
+      <section class="content-section" id="fault-lab">
+        <div class="section-heading"><div><h2>Fault lab</h2><p>Turn on a test fault, then send a request to create an incident automatically.</p></div><span class="section-count">LOCAL ONLY</span></div>
+        <div class="lab-card"><div id="faults" class="fault-grid"></div><div class="lab-actions"><button id="call-api" class="button button-primary">Send ticket API request</button><span id="fault-result" class="inline-result"></span></div></div>
+      </section>
+      <section class="content-section" id="tickets-section">
+        <div class="section-heading"><div><h2>Tickets</h2><p>Tickets are stored in the local SQLite database.</p></div></div>
+        <div class="ticket-panel"><form id="ticket-form"><label class="sr-only" for="ticket-title">Ticket title</label><input id="ticket-title" placeholder="Describe a ticket..." required maxlength="240"><button class="button button-primary" type="submit">Create ticket</button></form><div id="tickets" class="ticket-list"></div></div>
+      </section>
+      <footer><span>OpsPilot local workspace</span><span>Diagnosis is advisory. Approval does not execute remediation.</span></footer>
+    </main>
+  </div>
   <script src="/dashboard/app.js" defer></script>
 </body>
 </html>

@@ -23,6 +23,17 @@ def test_incident_deduplication_approval_and_audit(tmp_path, monkeypatch):
     assert client.post(f"/incidents/{incident_id}/approve", json={"actor": "engineer"}).status_code == 409
 
 
+def test_reject_records_decision_without_running_fix(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "_store", IncidentStore(tmp_path / "reject.db"))
+    client = TestClient(api.app)
+    incident = client.post("/incidents", json={"logs": ["HTTP 500 internal server error"]}).json()
+    rejected = client.post(f"/incidents/{incident['id']}/reject", json={"actor": "reviewer"})
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+    audit = client.get(f"/incidents/{incident['id']}/audit").json()
+    assert [row["action"] for row in audit] == ["created", "rejected"]
+
+
 def test_fault_switch_is_bounded_and_resettable():
     client = TestClient(api.app)
     assert client.post("/debug/faults/memory_pressure", json={"enabled": True}).status_code == 200
@@ -63,5 +74,7 @@ def test_dashboard_is_served():
     response = TestClient(api.app).get("/dashboard/")
     assert response.status_code == 200
     assert "OpsPilot" in response.text
-    assert "Same origin" in response.text
+    assert "Incident command" in response.text
+    assert 'id="fault-lab"' in response.text
+    assert 'id="updated-at"' in response.text
     assert TestClient(api.app).get("/dashboard/app.js").status_code == 200

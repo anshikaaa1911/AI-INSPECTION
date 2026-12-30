@@ -14,8 +14,11 @@ class IncidentStore:
             db.execute("""CREATE TABLE IF NOT EXISTS incidents (
                 id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
                 cause TEXT NOT NULL, confidence REAL NOT NULL, suggested_fix TEXT NOT NULL,
-                evidence TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                evidence TEXT NOT NULL, metrics TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 approved_at TEXT, approved_by TEXT)""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(incidents)")}
+            if "metrics" not in columns:
+                db.execute("ALTER TABLE incidents ADD COLUMN metrics TEXT NOT NULL DEFAULT '{}'")
             db.execute("""CREATE TABLE IF NOT EXISTS audit (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL,
                 action TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
@@ -29,15 +32,15 @@ class IncidentStore:
         db.row_factory = sqlite3.Row
         return db
 
-    def create(self, fingerprint: str, diagnosis: Any) -> dict[str, Any]:
+    def create(self, fingerprint: str, diagnosis: Any, metrics: dict[str, float] | None = None) -> dict[str, Any]:
         with self._connect() as db:
             existing = db.execute("SELECT * FROM incidents WHERE fingerprint=?", (fingerprint,)).fetchone()
             if existing:
                 return dict(existing) | {"duplicate": True}
             incident_id = str(uuid4())
-            db.execute("INSERT INTO incidents(id,fingerprint,status,cause,confidence,suggested_fix,evidence) VALUES(?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO incidents(id,fingerprint,status,cause,confidence,suggested_fix,evidence,metrics) VALUES(?,?,?,?,?,?,?,?)",
                        (incident_id, fingerprint, "pending", diagnosis.cause, diagnosis.confidence,
-                        diagnosis.suggested_fix, json.dumps(diagnosis.evidence)))
+                        diagnosis.suggested_fix, json.dumps(diagnosis.evidence), json.dumps(metrics or {})))
             db.execute("INSERT INTO audit(incident_id,action,actor) VALUES(?,?,?)", (incident_id, "created", "system"))
             row = db.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone()
             return dict(row) | {"duplicate": False}
@@ -52,14 +55,20 @@ class IncidentStore:
             return dict(row) if row else None
 
     def approve(self, incident_id: str, actor: str) -> dict[str, Any] | None:
+        return self._decide(incident_id, actor, "approved")
+
+    def reject(self, incident_id: str, actor: str) -> dict[str, Any] | None:
+        return self._decide(incident_id, actor, "rejected")
+
+    def _decide(self, incident_id: str, actor: str, decision: str) -> dict[str, Any] | None:
         with self._connect() as db:
             row = db.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone()
             if not row:
                 return None
             if row["status"] != "pending":
-                raise ValueError("incident is not pending approval")
-            db.execute("UPDATE incidents SET status='approved', approved_at=CURRENT_TIMESTAMP, approved_by=? WHERE id=?", (actor, incident_id))
-            db.execute("INSERT INTO audit(incident_id,action,actor) VALUES(?,?,?)", (incident_id, "approved", actor))
+                raise ValueError("incident already has a decision")
+            db.execute("UPDATE incidents SET status=?, approved_at=CURRENT_TIMESTAMP, approved_by=? WHERE id=?", (decision, actor, incident_id))
+            db.execute("INSERT INTO audit(incident_id,action,actor) VALUES(?,?,?)", (incident_id, decision, actor))
             return dict(db.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone())
 
     def audit(self, incident_id: str) -> list[dict[str, Any]]:

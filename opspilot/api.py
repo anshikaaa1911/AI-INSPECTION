@@ -73,7 +73,7 @@ def tickets() -> dict[str, object]:
 def _record_fault(fault: str, logs: list[str], metrics: dict[str, float]) -> dict[str, object]:
     """Create one local incident for each enabled fault lifecycle."""
     fingerprint = f"local-fault:{fault}:{_fault_ids.setdefault(fault, str(uuid4()))}"
-    result = _store.create(fingerprint, diagnose_with_bedrock(logs, metrics))
+    result = _store.create(fingerprint, diagnose_with_bedrock(logs, metrics), metrics)
     logger.error("simulated incident created fault=%s incident=%s", fault, result["id"])
     return result
 
@@ -116,8 +116,9 @@ def fault_status() -> dict[str, bool]:
 def create_incident(body: IncidentInput) -> dict[str, object]:
     cleaned = [scrub_evidence(line) for line in body.logs]
     fingerprint = body.fingerprint or hashlib.sha256(json.dumps([cleaned, body.metrics], sort_keys=True).encode()).hexdigest()
-    result = _store.create(fingerprint, diagnose_with_bedrock(cleaned, body.metrics))
+    result = _store.create(fingerprint, diagnose_with_bedrock(cleaned, body.metrics), body.metrics)
     result["evidence"] = json.loads(result["evidence"])
+    result["metrics"] = json.loads(result["metrics"])
     return result
 
 
@@ -126,6 +127,7 @@ def list_incidents() -> list[dict[str, object]]:
     rows = _store.list_incidents()
     for row in rows:
         row["evidence"] = json.loads(row["evidence"])
+        row["metrics"] = json.loads(row["metrics"])
     return rows
 
 
@@ -142,8 +144,22 @@ def approve_incident(incident_id: str, body: ApprovalInput) -> dict[str, object]
         raise HTTPException(409, str(exc)) from exc
     assert approved is not None
     approved["evidence"] = json.loads(approved["evidence"])
+    approved["metrics"] = json.loads(approved["metrics"])
     # Deliberately no remediation is run here. This endpoint only records approval.
     return approved
+
+
+@app.post("/incidents/{incident_id}/reject")
+def reject_incident(incident_id: str, body: ApprovalInput) -> dict[str, object]:
+    try:
+        rejected = _store.reject(incident_id, body.actor)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not rejected:
+        raise HTTPException(404, "incident not found")
+    rejected["evidence"] = json.loads(rejected["evidence"])
+    rejected["metrics"] = json.loads(rejected["metrics"])
+    return rejected
 
 
 @app.get("/incidents/{incident_id}/audit")
